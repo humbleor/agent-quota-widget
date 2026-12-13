@@ -16,6 +16,7 @@ const periods = {
   "1 day": "daily", daily: "daily", monthly: "monthly", "30 days": "monthly",
 };
 const periodRank = ["five_hour", "daily", "weekly", "monthly"];
+const DEFAULT_HEARTBEAT_MS = 30 * 60_000;
 
 function date(value) {
   if (typeof value !== "string") return undefined;
@@ -105,7 +106,7 @@ async function runAgy(binOverride) {
   return stdout;
 }
 
-export function normalizeCloudUrl(rawUrl) {
+function parseBaseCloudUrl(rawUrl) {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) throw new Error("Missing cloud URL");
   let parsed;
   try {
@@ -117,11 +118,59 @@ export function normalizeCloudUrl(rawUrl) {
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
     throw new Error("Cloud URL must use https://");
   }
-  const path = parsed.pathname.replace(/\/+$/u, "");
-  parsed.pathname = path === "" || path === "/agent-quota.json" ? "/quota" : (path.endsWith("/quota") ? path : path + "/quota");
   parsed.search = "";
   parsed.hash = "";
+  return parsed;
+}
+
+export function normalizeCloudUrl(rawUrl) {
+  const parsed = parseBaseCloudUrl(rawUrl);
+  const path = parsed.pathname.replace(/\/+$/u, "");
+  parsed.pathname = path === "" || path === "/agent-quota.json" || path === "/register"
+    ? "/quota"
+    : (path.endsWith("/quota") ? path : path + "/quota");
   return parsed.toString();
+}
+
+export function normalizeRegisterUrl(rawUrl) {
+  const parsed = parseBaseCloudUrl(rawUrl);
+  const path = parsed.pathname.replace(/\/+$/u, "").replace(/\/(?:quota|agent-quota\.json|register)$/u, "");
+  parsed.pathname = path + "/register";
+  return parsed.toString();
+}
+
+export async function registerAccount({ cloudUrl, inviteCode, fetchImpl = fetch } = {}) {
+  const endpoint = normalizeRegisterUrl(cloudUrl);
+  if (typeof inviteCode !== "string" || !inviteCode.trim()) {
+    throw new Error("Missing invite code");
+  }
+  let response;
+  try {
+    response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        "X-Invite-Code": inviteCode.trim(),
+        Accept: "application/json",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (cause) {
+    const code = cause?.cause?.code ?? cause?.code;
+    const error = new Error(code ? "Register network error (" + code + ")" : "Register network error");
+    error.code = code ?? "NETWORK_ERROR";
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new Error("Register failed with HTTP " + response.status);
+    error.code = "HTTP_" + response.status;
+    throw error;
+  }
+  const data = await response.json();
+  if (typeof data?.writeToken !== "string" || typeof data?.readToken !== "string") {
+    throw new Error("Invalid registration response");
+  }
+  return { writeToken: data.writeToken, readToken: data.readToken };
 }
 
 export async function pushCloud(snapshot, { cloudUrl, writeToken, fetchImpl = fetch } = {}) {
@@ -152,6 +201,20 @@ export async function pushCloud(snapshot, { cloudUrl, writeToken, fetchImpl = fe
     error.code = "HTTP_" + response.status;
     throw error;
   }
+}
+
+export function providersFingerprint(snapshot) {
+  const normalized = {};
+  for (const id of providers) {
+    const entry = snapshot?.providers?.[id];
+    if (!entry) continue;
+    normalized[id] = {
+      status: entry.status,
+      ...(entry.balance !== undefined && { balance: entry.balance }),
+      ...(entry.windows !== undefined && { windows: entry.windows }),
+    };
+  }
+  return JSON.stringify(normalized);
 }
 
 export async function collect({
@@ -203,7 +266,18 @@ export async function sync(dir, options) {
   return snapshot;
 }
 
-export async function syncAll({ dir, cloudUrl, writeToken, stateFile, fetchImpl, ...options } = {}) {
+export async function syncAll({
+  dir,
+  cloudUrl,
+  writeToken,
+  stateFile,
+  fetchImpl,
+  lastPushedFingerprint,
+  lastPushedAtMs,
+  heartbeatMs = DEFAULT_HEARTBEAT_MS,
+  forcePush = false,
+  ...options
+} = {}) {
   if (!dir && !cloudUrl) {
     throw new Error("At least one target (local folder or cloudUrl) must be configured.");
   }
@@ -218,12 +292,28 @@ export async function syncAll({ dir, cloudUrl, writeToken, stateFile, fetchImpl,
     await atomicWriteJson(stateFile, snapshot);
   }
 
+  const fingerprint = providersFingerprint(snapshot);
+  const nowMs = Date.parse(snapshot.generatedAt);
   let cloudStatus = null;
+  let pushedAtMs = lastPushedAtMs;
+
   if (cloudUrl) {
-    await pushCloud(snapshot, { cloudUrl, writeToken, fetchImpl });
-    cloudStatus = "ok";
+    const unchanged = !forcePush
+      && typeof lastPushedFingerprint === "string"
+      && fingerprint === lastPushedFingerprint
+      && Number.isFinite(lastPushedAtMs)
+      && Number.isFinite(nowMs)
+      && (nowMs - lastPushedAtMs) < heartbeatMs;
+
+    if (unchanged) {
+      cloudStatus = "unchanged";
+    } else {
+      await pushCloud(snapshot, { cloudUrl, writeToken, fetchImpl });
+      cloudStatus = "ok";
+      pushedAtMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+    }
   }
-  return { snapshot, cloudStatus };
+  return { snapshot, cloudStatus, fingerprint, pushedAtMs };
 }
 
 function defaultAppDataDir() {
@@ -237,6 +327,7 @@ function parseArgs(args) {
   let watch = false;
   let configPath;
   let cloudUrl;
+  let registerUrl;
   const positional = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -248,6 +339,9 @@ function parseArgs(args) {
     } else if (arg === "--cloud-url") {
       cloudUrl = args[++i];
       if (!cloudUrl) throw new Error("Missing URL after --cloud-url");
+    } else if (arg === "--register") {
+      registerUrl = args[++i];
+      if (!registerUrl) throw new Error("Missing URL after --register");
     } else if (arg.startsWith("--")) {
       throw new Error("Unknown option: " + arg);
     } else {
@@ -257,7 +351,7 @@ function parseArgs(args) {
   if (positional.length > 1) {
     throw new Error("Usage: node windows/sync.mjs [--watch] [--config <file>] [--cloud-url <url>] [iCloud folder]");
   }
-  return { watch, configPath, cloudUrl, folder: positional[0] };
+  return { watch, configPath, cloudUrl, registerUrl, folder: positional[0] };
 }
 
 async function loadConfig(explicitPath) {
@@ -274,6 +368,14 @@ async function loadConfig(explicitPath) {
 
 async function main(args) {
   const parsed = parseArgs(args);
+
+  if (parsed.registerUrl) {
+    const inviteCode = process.env.AGENT_QUOTA_INVITE_CODE;
+    const creds = await registerAccount({ cloudUrl: parsed.registerUrl, inviteCode });
+    process.stdout.write(JSON.stringify(creds) + "\n");
+    return;
+  }
+
   const { path: loadedConfigPath, data: cfg } = await loadConfig(parsed.configPath);
 
   const folder = parsed.folder ?? process.env.AGENT_QUOTA_DIR ?? (cfg.icloudDir || undefined);
@@ -299,12 +401,26 @@ async function main(args) {
   }
 
   const stateFile = !dir ? join(dirname(loadedConfigPath), "last-snapshot.json") : undefined;
+  let lastPushedFingerprint;
+  let lastPushedAtMs;
 
   do {
     try {
-      const { snapshot, cloudStatus } = await syncAll({
-        dir, cloudUrl, writeToken, stateFile, magpiePort, agyBin,
+      const { snapshot, cloudStatus, fingerprint, pushedAtMs } = await syncAll({
+        dir,
+        cloudUrl,
+        writeToken,
+        stateFile,
+        magpiePort,
+        agyBin,
+        lastPushedFingerprint,
+        lastPushedAtMs,
+        forcePush: !parsed.watch,
       });
+      if (cloudStatus === "ok") {
+        lastPushedFingerprint = fingerprint;
+        lastPushedAtMs = pushedAtMs;
+      }
       const states = Object.entries(snapshot.providers).map(([id, value]) => id + "=" + value.status);
       if (cloudStatus) states.push("cloud=" + cloudStatus);
       console.log(snapshot.generatedAt + " " + states.join(" "));

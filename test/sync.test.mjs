@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { collect, normalizeCloudUrl, pushCloud, sync, syncAll } from "../windows/sync.mjs";
+import { collect, normalizeCloudUrl, normalizeRegisterUrl, pushCloud, registerAccount, sync, syncAll } from "../windows/sync.mjs";
 
 const reading = "2026-12-11T12:00:00.000Z";
 const reset = "2026-12-11T17:00:00.000Z";
@@ -122,4 +122,70 @@ test("syncAll pushes to cloud, persists state locally, and never leaks token on 
     }),
     err => err.code === "HTTP_401" && !err.message.includes("super-secret-write-token"),
   );
+});
+
+test("syncAll skips redundant cloud uploads when providers are unchanged within heartbeat", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "agent-quota-dedup-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const stateFile = join(dir, "last-snapshot.json");
+  let pushes = 0;
+  const fetchImpl = async () => { pushes++; return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
+
+  const first = await syncAll({
+    cloudUrl: "https://quota.example.workers.dev",
+    writeToken: "tok",
+    stateFile,
+    readCards: async () => cards,
+    readGemini: async () => gemini,
+    now: () => new Date("2026-12-11T12:00:00.000Z"),
+    fetchImpl,
+  });
+  assert.equal(first.cloudStatus, "ok");
+  assert.equal(pushes, 1);
+
+  // 5 minutes later, identical readings -> skipped
+  const skipped = await syncAll({
+    cloudUrl: "https://quota.example.workers.dev",
+    writeToken: "tok",
+    stateFile,
+    readCards: async () => cards,
+    readGemini: async () => gemini,
+    now: () => new Date("2026-12-11T12:05:00.000Z"),
+    lastPushedFingerprint: first.fingerprint,
+    lastPushedAtMs: first.pushedAtMs,
+    fetchImpl,
+  });
+  assert.equal(skipped.cloudStatus, "unchanged");
+  assert.equal(pushes, 1);
+
+  // 35 minutes later (past 30-min heartbeat) -> pushes heartbeat refresh
+  const heartbeat = await syncAll({
+    cloudUrl: "https://quota.example.workers.dev",
+    writeToken: "tok",
+    stateFile,
+    readCards: async () => cards,
+    readGemini: async () => gemini,
+    now: () => new Date("2026-12-11T12:35:00.000Z"),
+    lastPushedFingerprint: first.fingerprint,
+    lastPushedAtMs: first.pushedAtMs,
+    fetchImpl,
+  });
+  assert.equal(heartbeat.cloudStatus, "ok");
+  assert.equal(pushes, 2);
+});
+
+test("registerAccount normalizes /register and returns isolated write/read tokens", async () => {
+  assert.equal(normalizeRegisterUrl("https://quota.example.workers.dev/quota"), "https://quota.example.workers.dev/register");
+  let captured;
+  const creds = await registerAccount({
+    cloudUrl: "https://quota.example.workers.dev/",
+    inviteCode: "invite-123",
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return new Response(JSON.stringify({ ok: true, writeToken: "aqw_aaa", readToken: "aqr_bbb" }), { status: 201 });
+    },
+  });
+  assert.equal(captured.url, "https://quota.example.workers.dev/register");
+  assert.equal(captured.init.headers["X-Invite-Code"], "invite-123");
+  assert.deepEqual(creds, { writeToken: "aqw_aaa", readToken: "aqr_bbb" });
 });

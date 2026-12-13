@@ -1,6 +1,7 @@
 ﻿[CmdletBinding()]
 param(
   [string]$CloudUrl,
+  [string]$InviteCode,
   [string]$WriteToken,
   [string]$IcloudDir,
   [string]$ProxyUrl,
@@ -41,6 +42,16 @@ function Get-DetectedProxy {
   return ""
 }
 
+function Read-SecretPrompt([string]$Prompt) {
+  $secure = Read-Host $Prompt -AsSecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try {
+    return [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
+  } finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+  }
+}
+
 $nodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
   throw "未找到 node.exe，请先安装 Node.js 22+。"
@@ -61,6 +72,7 @@ if (Test-Path -LiteralPath $configPath) {
 }
 
 $detectedProxy = Get-DetectedProxy
+$issuedReadToken = ""
 
 if (-not $CloudUrl -and -not $IcloudDir) {
   Write-Host "=== Agent Quota Windows 无黑框静默同步安装 ===" -ForegroundColor Cyan
@@ -70,34 +82,8 @@ if (-not $CloudUrl -and -not $IcloudDir) {
     $inputUrl = (Read-Host "Cloudflare 网址（直接回车沿用 $defaultUrl）").Trim()
     $CloudUrl = if ($inputUrl) { $inputUrl } else { $defaultUrl }
   } else {
-    $CloudUrl = (Read-Host "请输入你的 Cloudflare Worker 网址（例如 https://agent-quota-relay.xxx.workers.dev，不启用云端请直接回车）").Trim()
+    $CloudUrl = (Read-Host "请输入中转服务网址（例如 https://agent-quota-relay.xxx.workers.dev，不启用云端请直接回车）").Trim()
   }
-
-  if ($CloudUrl) {
-    $hasExistingToken = $existing -and $existing.writeToken
-    $promptToken = if ($hasExistingToken) {
-      "写入密钥 WRITE_TOKEN（直接回车沿用已保存密钥，或重新输入）"
-    } else {
-      "请输入写入密钥 WRITE_TOKEN（输入时隐藏显示）"
-    }
-    $secureToken = Read-Host $promptToken -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
-    try {
-      $enteredToken = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
-    } finally {
-      [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-    }
-    $WriteToken = if ($enteredToken) { $enteredToken } elseif ($hasExistingToken) { [string]$existing.writeToken } else { "" }
-  }
-
-  $defaultIcloud = if ($existing -and $existing.icloudDir) { [string]$existing.icloudDir } else { "" }
-  $icloudPrompt = if ($defaultIcloud) {
-    "可选：iCloud Drive 文件夹（直接回车沿用 $defaultIcloud）"
-  } else {
-    "可选：如需同时同步到本地 iCloud Drive 文件夹，请粘贴路径（不需要请直接回车）"
-  }
-  $enteredIcloud = (Read-Host $icloudPrompt).Trim()
-  $IcloudDir = if ($enteredIcloud) { $enteredIcloud } else { $defaultIcloud }
 }
 
 if (-not $ProxyUrl) {
@@ -114,16 +100,76 @@ if (-not $ProxyUrl) {
   }
 }
 
+if ($CloudUrl -and -not $WriteToken) {
+  $hasExistingToken = $existing -and $existing.writeToken
+  if (-not $InviteCode) {
+    if ($hasExistingToken) {
+      Write-Host "检测到本机已有同步密钥：直接回车沿用；输入邀请码可重新申请新配对；也可留空后手工填 WRITE_TOKEN。" -ForegroundColor Gray
+    } else {
+      Write-Host "配对方式：有朋友给的【邀请码】直接输入即可自动生成专属密钥；自建用户请直接回车改填 WRITE_TOKEN。" -ForegroundColor Gray
+    }
+    $InviteCode = (Read-Host "邀请码（没有请直接回车）").Trim()
+  }
+
+  if ($InviteCode) {
+    Write-Host "正在使用邀请码申请你的专属隔离密钥..." -ForegroundColor Yellow
+    $prevNoProxy = $env:NO_PROXY
+    $prevHttpsProxy = $env:HTTPS_PROXY
+    $prevHttpProxy = $env:HTTP_PROXY
+    $prevInvite = $env:AGENT_QUOTA_INVITE_CODE
+    try {
+      $env:NO_PROXY = "127.0.0.1,localhost"
+      if ($ProxyUrl) {
+        $env:HTTPS_PROXY = $ProxyUrl
+        $env:HTTP_PROXY = $ProxyUrl
+      }
+      $env:AGENT_QUOTA_INVITE_CODE = $InviteCode
+      $regRaw = & $nodeBin --use-env-proxy $syncScript --register $CloudUrl
+      if ($LASTEXITCODE -ne 0) {
+        throw "邀请码注册失败，请检查邀请码、网址和代理设置。"
+      }
+      $regJson = $regRaw | ConvertFrom-Json
+      $WriteToken = [string]$regJson.writeToken
+      $issuedReadToken = [string]$regJson.readToken
+      Write-Host "已成功申请你的专属配对密钥！" -ForegroundColor Green
+    } finally {
+      $env:NO_PROXY = $prevNoProxy
+      $env:HTTPS_PROXY = $prevHttpsProxy
+      $env:HTTP_PROXY = $prevHttpProxy
+      $env:AGENT_QUOTA_INVITE_CODE = $prevInvite
+    }
+  } else {
+    $promptToken = if ($hasExistingToken) {
+      "写入密钥 WRITE_TOKEN（直接回车沿用已保存密钥，或重新输入）"
+    } else {
+      "请输入写入密钥 WRITE_TOKEN（输入时隐藏显示）"
+    }
+    $enteredToken = Read-SecretPrompt $promptToken
+    $WriteToken = if ($enteredToken) { $enteredToken } elseif ($hasExistingToken) { [string]$existing.writeToken } else { "" }
+  }
+}
+
+if (-not $IcloudDir -and -not $PSBoundParameters.ContainsKey("IcloudDir")) {
+  $defaultIcloud = if ($existing -and $existing.icloudDir) { [string]$existing.icloudDir } else { "" }
+  $icloudPrompt = if ($defaultIcloud) {
+    "可选：iCloud Drive 文件夹（直接回车沿用 $defaultIcloud）"
+  } else {
+    "可选：如需同时同步到本地 iCloud Drive 文件夹，请粘贴路径（不需要请直接回车）"
+  }
+  $enteredIcloud = (Read-Host $icloudPrompt).Trim()
+  $IcloudDir = if ($enteredIcloud) { $enteredIcloud } else { $defaultIcloud }
+}
+
 if (-not $CloudUrl -and -not $IcloudDir) {
-  throw "至少需要配置 Cloudflare 网址或本地 iCloud 文件夹之一。"
+  throw "至少需要配置中转网址或本地 iCloud 文件夹之一。"
 }
 
 if ($CloudUrl) {
   if ($CloudUrl -notmatch '^https://') {
-    throw "Cloudflare 网址必须以 https:// 开头。"
+    throw "中转网址必须以 https:// 开头。"
   }
   if (-not $WriteToken) {
-    throw "配置 Cloudflare 网址时必须填写 WRITE_TOKEN。"
+    throw "配置中转网址时必须填写邀请码或 WRITE_TOKEN。"
   }
 }
 
@@ -164,7 +210,7 @@ if (-not $SkipTest) {
     }
     & $nodeBin --use-env-proxy $syncScript --config $configPath
     if ($LASTEXITCODE -ne 0) {
-      throw "首次同步失败，请检查 Cloudflare 网址、WRITE_TOKEN、代理设置与网络后重试。"
+      throw "首次同步失败，请检查网址、密钥、代理设置与网络后重试。"
     }
   } finally {
     $env:NO_PROXY = $prevNoProxy
@@ -200,4 +246,16 @@ Start-ScheduledTask -TaskName $taskName
 
 Write-Host ""
 Write-Host "安装完成！Agent Quota 已在后台静默运行，以后开机登录也会自动启动（无黑框窗口）。" -ForegroundColor Green
+
+if ($issuedReadToken) {
+  Write-Host ""
+  Write-Host "================ 手机端配置信息（请妥善保存） ================" -ForegroundColor Cyan
+  Write-Host "中转网址 : $CloudUrl" -ForegroundColor White
+  Write-Host "读取密码 : $issuedReadToken" -ForegroundColor Yellow
+  Write-Host "提示：请把上面两行填到 iPhone (Scriptable) 或 Android (Agent Quota App) 里。" -ForegroundColor Gray
+  Write-Host "      读取密码仅显示这一次，请复制到手机或备忘录，切勿公开分享。" -ForegroundColor Gray
+  Write-Host "==============================================================" -ForegroundColor Cyan
+}
+
+Write-Host ""
 Write-Host "如需停止并卸载，请运行：powershell -ExecutionPolicy Bypass -File windows\uninstall-task.ps1"

@@ -5,14 +5,21 @@ workers_dev = true
 preview_urls = false
 
 # 1. 复制本文件为 worker/wrangler.toml（该文件已被 .gitignore 忽略，不会提交到 Git）
-# 2. 运行 `npx wrangler kv namespace create QUOTA_KV`
-# 3. 把命令行输出的 id 替换到下面这行：
-[[kv_namespaces]]
-binding = "QUOTA_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+# 2. 创建免费的 D1 数据库（每天免费 10 万次写入 / 500 万次读取，支持多人共享）：
+#    npx wrangler d1 create agent-quota-db
+# 3. 把命令行输出的 database_id 替换到下面这行：
+[[d1_databases]]
+binding = "QUOTA_DB"
+database_name = "agent-quota-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
-# 4. 设置两把独立的随机密钥（不会保存在代码仓库中）：
+# 4. 初始化数据库表结构：
+#    npx wrangler d1 execute agent-quota-db --remote --file=schema.sql
+#
+# 5. 设置邀请码（给朋友自助配对用）以及你自己的管理员默认密钥（可选，兼容单人模式）：
+#    npx wrangler secret put INVITE_CODE
 #    npx wrangler secret put WRITE_TOKEN
 #    npx wrangler secret put READ_TOKEN
-# 5. 部署上线：
+#
+# 6. 部署上线：
 #    npx wrangler deploy

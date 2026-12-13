@@ -6,10 +6,20 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android-apk.yml"
+    tags:
+      - "v*"
   pull_request:
     paths:
       - "android/**"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "可选：输入版本号（如 v1.0.0）将同步发布到 GitHub Releases"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,6 +28,23 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          TAG=""
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            TAG="${{ inputs.release_tag }}"
+          fi
+          VERSION="${TAG#v}"
+          if [[ -z "$VERSION" ]]; then
+            VERSION="1.0.0"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -48,12 +75,47 @@ jobs:
       - name: Run Android unit tests
         run: gradle -p android testDebugUnitTest
 
-      - name: Build Debug APK (installable)
-        run: gradle -p android assembleDebug
+      - name: Build installable universal APK
+        run: |
+          gradle -p android assembleDebug -PversionName="${{ steps.meta.outputs.version }}"
+          APK_NAME="AgentQuota-${{ steps.meta.outputs.tag || 'latest' }}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "apk_file=$APK_NAME" >> "$GITHUB_OUTPUT"
+        id: build_apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: agent-quota-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.build_apk.outputs.apk_file }}
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK_FILE: ${{ steps.build_apk.outputs.apk_file }}
+        run: |
+          NOTES=$(cat <<'EOF'
+          ## Agent Quota 通用 Android 小组件安装包
+
+          下载下方 `.apk` 文件直接安装到 Android 手机即可使用（无需登录 GitHub、无需解压）。
+
+          ### 快速上手（无需注册 Cloudflare）
+          1. 在电脑端运行一键安装脚本，输入管理员给你的**中转网址**和**邀请码**，获取你专属的只读密码（`aqr_...`）。
+          2. 在手机打开 **Agent Quota**，填入**中转网址**和你的**只读密码**，点击 **「保存并立即同步」**。
+          3. 在手机桌面双指捏合 / 长按空白处 → **小组件 / 窗口小工具 / 安卓小部件** → 找到 **Agent Quota** 拖到桌面即可。
+
+          ### 交互说明
+          - 点 **Codex / Gemini / Grok**：原地无闪烁切换周期（`5h ↔ 7天`）并播放进度环滑动动画
+          - 点 **DeepSeek**：隐私隐藏 / 显示余额（`¥12.15 ↔ ¥••••`）
+          - 点 **底部时间栏**：立刻从云端手动刷新最新额度
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$APK_FILE" --title "Agent Quota $TAG" --notes "$NOTES"
+          fi

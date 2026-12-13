@@ -1,12 +1,14 @@
 {
   "name": "agent-quota-relay",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "npx wrangler dev",
     "deploy": "npx wrangler deploy",
-    "kv:create": "npx wrangler kv namespace create QUOTA_KV",
+    "d1:create": "npx wrangler d1 create agent-quota-db",
+    "d1:init": "npx wrangler d1 execute agent-quota-db --remote --file=schema.sql",
+    "secret:invite": "npx wrangler secret put INVITE_CODE",
     "secret:write": "npx wrangler secret put WRITE_TOKEN",
     "secret:read": "npx wrangler secret put READ_TOKEN",
     "gen-token": "node -e \"import('node:crypto').then(c => console.log(c.randomBytes(24).toString('hex')))\""

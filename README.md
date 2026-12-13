@@ -1,154 +1,133 @@
 # Agent Quota
 
-把本机 **Codex、Gemini (Antigravity)、DeepSeek、Grok** 的实时额度同步到 **iPhone** 与 **Android** 桌面小组件。
+把本机 **Codex、Gemini (Antigravity)、DeepSeek、Grok** 的实时额度同步到 **iPhone** 与 **Android** 桌面小组件，并支持 **免费多用户共享中转（Cloudflare D1）**——只需管理员部署一份，朋友凭邀请码 1 分钟上手，**无需注册 Cloudflare**。
 
-- **无黑框后台同步**：Windows 登录即在后台静默运行，不再常驻命令行窗口。
-- **免费云端中转**：通过免费 **Cloudflare Workers + KV** 同步脱敏后的百分比/余额 JSON，同时打通 iPhone 和 Android（也完全保留原 iCloud Drive 方案）。
-- **零账号上云**：所有登录态与凭据 100% 留在你本机的 Magpie 与 `agy` 中；云端使用**读写双密钥分离**，手机端只持有只读密钥。
-- **双端交互一致（品牌 Logo 深色四圆环）**：
-  - 点 **Codex / Gemini / Grok**：原地循环切换可用周期（如 `5h ↔ 7天`）。
+- **无黑框后台同步**：Windows 开机登录即在后台静默运行；额度无变化时自动去重跳过上传（每 30 分钟心跳一次）。
+- **多人隔离 & 零账号上云**：所有登录态 100% 留在各自电脑的 Magpie / `agy` 中；云端基于 **Cloudflare D1（免费每天 10 万次写入 / 500 万次读取）** 按哈希密钥完全隔离每个人的数据，不存明文密钥、不存邮箱账号。
+- **双端品牌 Logo 四圆环交互**：
+  - 点 **Codex / Gemini / Grok**：原地切换可用周期（`5h ↔ 7天`），Android 桌面自带无闪烁圆环展开动画。
   - 点 **DeepSeek**：隐私隐藏 / 显示余额（`¥12.15 ↔ ¥••••`）。
-  - 点 **底部时间栏**：立刻从云端手动刷新最新数据。
+  - 点 **底部时间栏**：立刻从云端手动刷新。
 
 ```text
-[Windows 后台静默运行（无黑框）]
-  Magpie (Codex/DeepSeek/Grok) + agy (Gemini)
-        │  PUT /quota (WRITE_TOKEN)
-        ▼
-  Cloudflare Workers + KV（免费，24小时在线）
-        │  GET /quota (READ_TOKEN，严格只读)
-        ├────────────────────────────┐
-        ▼                            ▼
-  iPhone (Scriptable)      Android (开源小 APK)
+[每个人的电脑（后台静默无黑框）]
+  Magpie + agy ──PUT /quota (各自专属 aqw_ 写密钥)──▶ Cloudflare Workers + D1（免费，多人隔离）
+                                                            │  GET /quota (各自专属 aqr_ 读密钥)
+                                          ┌─────────────────┴─────────────────┐
+                                          ▼                                   ▼
+                                   iPhone (Scriptable)              Android (通用开源 APK)
 ```
 
 ---
 
-## 第 1 步：免费部署 Cloudflare Workers（约 5 分钟，无需绑卡）
+## 朋友使用指南（无需注册 Cloudflare，1 分钟上手）
 
-1. 打开 [dash.cloudflare.com](https://dash.cloudflare.com) 用邮箱免费注册账号。
-2. 在本仓库根目录打开 PowerShell，进入 `worker` 目录并登录 Cloudflare（会自动打开浏览器点一下授权）：
+只要管理员发给你 **中转网址** 和 **邀请码**，且你电脑上已登录 Magpie 和/或 Antigravity CLI（`agy`）：
+
+### 1. 电脑端开启无黑框静默同步
+下载或克隆本仓库后，在仓库根目录打开 PowerShell 运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install-task.ps1
+```
+
+按提示输入管理员给你的 **中转网址** 和 **邀请码**：
+- 脚本会自动向中转服务申请一对**只属于你自己的**隔离密钥，并自动注册开机静默后台同步（无黑框窗口）；
+- 安装结束时屏幕会高亮打印你的 **手机端读取密码（`aqr_...`）**，把它复制到手机即可。
+
+### 2. Android 手机添加小组件
+1. 直接从 GitHub Releases 下载最新通用安装包（**免登录 GitHub、无需解压**）：
+   https://github.com/humbleor/agent-quota-widget/releases/latest
+2. 安装后打开 **Agent Quota**，填入管理员给的 **中转网址** 和你的 **读取密码（`aqr_...`）**，点 **「保存并立即同步」**。
+3. 在手机桌面双指捏合 / 长按空白处 → **小组件 / 窗口小工具 / 安卓小部件** → 找到 **Agent Quota** 拖到桌面。
+
+### 3. iPhone 添加小组件（Scriptable）
+1. 在 App Store 安装 **Scriptable**（建议使用 iOS 17+ 与最新版 Scriptable）。
+2. 复制最新脚本全文：
+   https://raw.githubusercontent.com/humbleor/agent-quota-widget/main/iphone/AgentQuota.js
+3. 在 Scriptable 新建脚本 `AgentQuota` 粘贴保存，点击右下角 **▶ 运行** → 选 **「配置云端网址与读取密码」** → 填入 **中转网址** 与你的 **读取密码（`aqr_...`）**（加密存入 iOS 钥匙串）。
+4. 回到主屏幕添加 **Scriptable 中号小组件**，编辑小组件将 Script 选为 `AgentQuota`。
+
+---
+
+## 管理员指南：部署免费 Cloudflare D1 多用户中转（约 5 分钟）
+
+> **老用户（已部署 KV 单人版）平滑升级说明**：直接按下面创建 D1、初始化表并设置 `INVITE_CODE` 后重新 `npx wrangler deploy` 即可。**你之前配置在自己电脑和手机里的 `WRITE_TOKEN` / `READ_TOKEN` 完全兼容，无需重新配置！**
+
+1. 在 [dash.cloudflare.com](https://dash.cloudflare.com) 免费注册账号（无需绑卡）。
+2. 进入 `worker` 目录并登录：
 
 ```powershell
 cd worker
 npx wrangler login
 ```
 
-3. 复制配置模板并创建免费的 KV 存储空间（用来存最新一份额度 JSON）：
+3. 创建免费的 Cloudflare D1 数据库（每天免费 10 万次写入 / 500 万次读取，足够几百人使用）：
 
 ```powershell
-Copy-Item wrangler.example.toml wrangler.toml
-npx wrangler kv namespace create QUOTA_KV
+npx wrangler d1 create agent-quota-db
 ```
 
-   命令行会输出一段包含 `id = "xxxxxxxxxxxxxxxx"` 的内容。打开 `worker/wrangler.toml`（已在 `.gitignore` 中忽略，不会上传到 GitHub），把 `REPLACE_WITH_YOUR_KV_NAMESPACE_ID` 替换成你刚拿到的这串 `id`。
+   命令行会输出 `database_id = "xxxxxxxx-xxxx-..."`。
+   如果是全新部署，先复制模板 `Copy-Item wrangler.example.toml wrangler.toml`；然后打开 `worker/wrangler.toml`（已被 `.gitignore` 忽略，不会上传到 GitHub），确保包含如下配置并填好你的 `database_id`：
 
-4. 生成两把**不同**的随机强密钥（分别用作电脑写入 `WRITE_TOKEN` 和手机读取 `READ_TOKEN`）：
+```toml
+[[d1_databases]]
+binding = "QUOTA_DB"
+database_name = "agent-quota-db"
+database_id = "替换成你的 database_id"
+```
+
+4. 初始化远程数据库表结构：
 
 ```powershell
-npm run gen-token
-npm run gen-token
+npx wrangler d1 execute agent-quota-db --remote --file=schema.sql
 ```
 
-   记下这两串随机字符，然后把它们加密保存到 Cloudflare（不会写进代码仓库）：
+5. 设置给朋友自助配对用的**邀请码**（随时可以重设新邀请码，不影响已注册的朋友）：
 
 ```powershell
-npx wrangler secret put WRITE_TOKEN
-npx wrangler secret put READ_TOKEN
+npx wrangler secret put INVITE_CODE
 ```
 
-5. 一键部署上线：
+   *(可选：若需保留你自己的管理员固定密钥，可继续保留/设置 `WRITE_TOKEN` 和 `READ_TOKEN`，可用 `npm run gen-token` 生成。)*
+
+6. 一键部署上线：
 
 ```powershell
 npx wrangler deploy
 ```
 
-   成功后命令行会打印你的专属网址，例如：
-   `https://agent-quota-relay.你的用户名.workers.dev`
+   打开 `https://你的网址/health`，看到 `{"ok":true,"mode":"d1"}` 即升级/部署成功！
 
-   用浏览器打开 `https://你的网址/health`，看到 `{"ok":true}` 即部署成功。
+> **想让国内手机不开代理直连？** 在 Cloudflare 后台 → **Workers & Pages** → 点进 `agent-quota-relay` → **Settings → Domains & Routes → Add → Custom Domain**，绑定一个你自己的子域名（如 `quota.你的域名.com`）即可实现国内免代理直连。
 
 ---
 
-## 第 2 步：Windows 一键安装无黑框静默同步
+## 发布新版通用 Android APK 到 GitHub Releases
 
-确保电脑已安装 Node.js 22+、运行中的 Magpie（默认 `127.0.0.1:3425`，建议在 Magpie 设置为定时读取额度）以及已登录的 Antigravity CLI（`agy`）。
-
-在仓库根目录执行一键安装脚本：
+推送一个 `v` 开头的版本标签即可触发 GitHub Actions 自动跑单测、编译并发布到 Releases 页面：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File windows\install-task.ps1
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
-按提示粘贴你的 **Cloudflare 网址** 和 **写入密钥 `WRITE_TOKEN`**（输入时自动隐藏），脚本会：
-1. 把配置加密/受限保存到当前用户的 `%LOCALAPPDATA%\AgentQuota\config.json`（仅当前 Windows 用户可读，不在代码目录内）；
-2. 立刻试跑一次同步，看到 `codex=ok gemini=ok ... cloud=ok` 即连通；
-3. 自动注册 Windows 计划任务 `AgentQuotaSync`，以后每次开机登录都会通过 `windows/run-hidden.vbs` **完全无黑框**在后台每 5 分钟同步一次。
-
-如需停止并卸载后台同步：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File windows\uninstall-task.ps1
-# 如需连同本地配置文件一起删除，加 -PurgeConfig
-```
-
-> **仍想继续使用 iCloud Drive？** 完全兼容！你可以继续运行 `node windows/sync.mjs --watch "iCloud Drive 的 AgentQuota 文件夹路径"`，或在 `install-task.ps1` 的可选提示中同时填入 iCloud 文件夹路径。
+也可以直接在 GitHub 仓库的 **Actions → Build Android APK → Run workflow** 中填写 `release_tag`（如 `v1.0.1`）手动发布。
 
 ---
 
-## 第 3 步：在 iPhone 添加小组件（Scriptable）
+## 其他说明
 
-1. 在 App Store 安装 **Scriptable**（建议使用 iOS 17+ 与最新版 Scriptable 以获得桌面原地点击无跳屏体验）。
-2. 在 Scriptable 新建脚本 `AgentQuota`，粘贴 `iphone/AgentQuota.js` 全文。
-3. 直接点击运行一次，在弹出的菜单选 **「配置云端网址与读取密码」**，填入你的 Cloudflare 网址和 **`READ_TOKEN`**（自动存入 iOS 钥匙串），保存后即可看到预览。
-4. 回到主屏幕长按 → 添加 **Scriptable 中号小组件** → 编辑小组件把 Script 选为 `AgentQuota`。
-   - **点 Codex / Gemini / Grok**：切换 `5h ↔ 7天`（循环当前可用周期）。
-   - **点 DeepSeek**：隐藏 / 显示余额（`¥12.15 ↔ ¥••••`）。
-   - **点底部时间栏**：立刻从云端拉取最新额度。
-   - *(仍支持旧的 iCloud Drive `AgentQuota` 文件书签模式，以及小组件 Parameter 预设默认周期如 `codex=weekly gemini=weekly`。)*
+- **卸载 Windows 静默后台同步**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File windows\uninstall-task.ps1
+  # 连同本机配置文件一并删除请加 -PurgeConfig
+  ```
+- **仍需使用旧版 iCloud Drive 模式？** 完全兼容，执行 `node windows/sync.mjs --watch "iCloud 文件夹路径"` 即可。
+- **本地运行全部单元测试**：
+  ```powershell
+  node --test
+  ```
 
----
-
-## 第 4 步：在 Android 手机安装开源小组件 APK
-
-Android 工程位于 `android/`（纯 Kotlin + Jetpack Glance + Android Keystore AES-256-GCM 硬件加密存储，无任何第三方统计，已禁用系统云备份）。
-
-### 方式 A：无需装 Android Studio，用 GitHub Actions 自动打包 APK（推荐）
-
-1. 将本仓库推送到你自己的 GitHub 仓库（公开或私有均可）。
-2. 打开 GitHub 仓库页面的 **Actions** → 选中 **Build Android APK** → 点击 **Run workflow**（或推送 `android/` 变更时会自动触发）。
-3. 等待 2–3 分钟构建完成，在最下方 **Artifacts** 点击下载 `agent-quota-android-apk`，解压得到 `app-debug.apk` 发到手机安装。
-
-### 方式 B：本地 Android Studio / Gradle 编译
-
-用 Android Studio 打开 `android/` 目录，直接运行或执行 `gradle -p android assembleDebug` 即可在 `android/app/build/outputs/apk/debug/app-debug.apk` 生成安装包。
-
-### 手机端使用
-
-1. 打开 **Agent Quota** App，填入你的 **Cloudflare 网址** 和 **读取密码 `READ_TOKEN`**。
-2. 点击 **「保存并立即同步」**，确认上方预览卡片已显示最新数据。
-3. 点击 **「添加小组件到桌面」**（或长按手机桌面空白处 → 添加小组件 → 选择 **Agent Quota**）。
-4. 后台每 15 分钟自动静默刷新；桌面小组件支持原地点击交互（无需打开 App）：
-   - **点 Codex / Gemini / Grok**：循环切换周期（`5h ↔ 7天` 等）。
-   - **点 DeepSeek**：隐藏 / 显示余额（`¥12.15 ↔ ¥••••`）。
-   - **点底部时间栏**：立刻手动同步最新额度。
-
----
-
-## 安全设计说明
-
-- **账号零上云**：Cloudflare 只存储脱敏后的额度百分比、余额字符串与重置时间；Worker 端内置白名单校验，自动剥离一切多余字段并限制上传体 ≤ 16 KB。
-- **读写分离**：电脑持有 `WRITE_TOKEN`（只写），手机仅持有 `READ_TOKEN`（只读），使用 SHA-256 恒定时间比对；强制 HTTPS + `Authorization: Bearer` 请求头传输（不拼接在 URL 中）。
-- **本机加密保存**：iPhone 使用 iOS `Keychain`，Android 使用 `AndroidKeyStore` AES-256-GCM 加密且设置 `allowBackup="false"`，Windows 配置文件仅限当前用户读写。
-
----
-
-## 本地验证
-
-运行 Worker、Windows 同步器与 iPhone 小组件全部单元测试：
-
-```powershell
-node --test
-```
-
-参考链接：[Magpie 集成接口](https://github.com/yetone/magpie/blob/main/docs/integrating.md) · [Scriptable 文档](https://scriptable.app/docs/) · [Jetpack Glance 文档](https://developer.android.com/develop/ui/compose/glance)
+参考链接：[Magpie 集成接口](https://github.com/yetone/magpie/blob/main/docs/integrating.md) · [Cloudflare D1 文档](https://developers.cloudflare.com/d1/) · [Scriptable 文档](https://scriptable.app/docs/)
