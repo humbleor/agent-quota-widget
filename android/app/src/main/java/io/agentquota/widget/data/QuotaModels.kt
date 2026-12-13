@@ -61,10 +61,10 @@ data class QuotaSnapshot(
 
 object QuotaParser {
     private val balanceRegex = Regex(
-        "^(?:[¥￥\\$]\\s*-?\\d+(?:,\\d{3})*(?:\\.\\d{1,8})?|-?\\d+(?:,\\d{3})*(?:\\.\\d{1,8})?\\s*(?:CNY|USD))\\$"
+        "^(?:[¥￥\$]\\s*-?\\d+(?:,\\d{3})*(?:\\.\\d{1,8})?|-?\\d+(?:,\\d{3})*(?:\\.\\d{1,8})?\\s*(?:CNY|USD))\$"
     )
-    private val prefixCurrencyRegex = Regex("^([¥￥\\$])")
-    private val suffixCurrencyRegex = Regex("\\s*(CNY|USD)\\$", RegexOption.IGNORE_CASE)
+    private val prefixCurrencyRegex = Regex("^([¥￥\$])")
+    private val suffixCurrencyRegex = Regex("\\s*(CNY|USD)\$", RegexOption.IGNORE_CASE)
 
     fun parseIsoMs(value: String?): Long? {
         if (value.isNullOrBlank()) return null
