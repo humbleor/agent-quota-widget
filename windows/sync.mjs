@@ -100,8 +100,13 @@ async function readLocalCards(portOverride) {
 }
 
 async function runAgy(binOverride) {
+  // When launched under run-hidden.vbs (SW_HIDE), node.exe already owns a hidden conhost.exe.
+  // Passing windowsHide:true (CREATE_NO_WINDOW) detaches agy.exe from that hidden console, causing
+  // any console grandchild spawned by agy.exe to flash a brand-new visible black window every 5 min.
+  // Inheriting node.exe's existing hidden console suppresses flashes for the entire subprocess tree.
+  const inheritHiddenConsole = process.platform === "win32" && process.env.AGENT_QUOTA_HIDDEN_CONSOLE === "1";
   const { stdout } = await exec(binOverride || process.env.AGENT_QUOTA_AGY_BIN || "agy", ["usage", "--output-format", "stream-json"], {
-    windowsHide: true, timeout: 18_000, maxBuffer: 1_048_576,
+    windowsHide: !inheritHiddenConsole, timeout: 18_000, maxBuffer: 1_048_576,
   });
   return stdout;
 }

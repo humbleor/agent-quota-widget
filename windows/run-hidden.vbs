@@ -68,6 +68,7 @@ End If
 
 Set procEnv = shell.Environment("PROCESS")
 procEnv("NO_PROXY") = "127.0.0.1,localhost"
+procEnv("AGENT_QUOTA_HIDDEN_CONSOLE") = "1"
 If proxyUrl <> "" Then
   procEnv("HTTPS_PROXY") = proxyUrl
   procEnv("HTTP_PROXY") = proxyUrl
