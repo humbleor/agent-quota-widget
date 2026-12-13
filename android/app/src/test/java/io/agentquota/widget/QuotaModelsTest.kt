@@ -88,4 +88,14 @@ class QuotaModelsTest {
         assertEquals("2分前", QuotaParser.formatAge(125_000L))
         assertEquals("3时前", QuotaParser.formatAge(3 * 3600_000L))
     }
+
+    @Test
+    fun easesRingSweepFromZeroToTarget() {
+        assertEquals(0.0f, QuotaParser.WIDGET_SWEEP_FRAMES.first(), 0.0001f)
+        assertEquals(1.0f, QuotaParser.WIDGET_SWEEP_FRAMES.last(), 0.0001f)
+        assertEquals(0.0, QuotaParser.easedProgress(70.0, 0.0f)!!, 0.001)
+        assertEquals(35.0, QuotaParser.easedProgress(70.0, 0.5f)!!, 0.001)
+        assertEquals(70.0, QuotaParser.easedProgress(70.0, 1.0f)!!, 0.001)
+        assertNull(QuotaParser.easedProgress(null, 0.5f))
+    }
 }

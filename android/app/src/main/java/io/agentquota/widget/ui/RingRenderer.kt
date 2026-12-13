@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import io.agentquota.widget.R
 import io.agentquota.widget.data.ProviderId
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Renders the circular quota ring with centered white monochrome brand logo,
@@ -18,6 +19,22 @@ import io.agentquota.widget.data.ProviderId
 object RingRenderer {
     private const val TRACK_COLOR = 0xFF343B4C.toInt()
     private const val BITMAP_SIZE_PX = 156 // 52dp at 3x density
+    private val logoCache = ConcurrentHashMap<ProviderId, Bitmap>()
+
+    fun getLogoBitmap(context: Context, provider: ProviderId): Bitmap? {
+        logoCache[provider]?.let { if (!it.isRecycled) return it }
+        val logoRes = when (provider) {
+            ProviderId.CODEX -> R.drawable.logo_codex
+            ProviderId.GEMINI -> R.drawable.logo_gemini
+            ProviderId.DEEPSEEK -> R.drawable.logo_deepseek
+            ProviderId.GROK -> R.drawable.logo_grok
+        }
+        val decoded = BitmapFactory.decodeResource(context.applicationContext.resources, logoRes)
+        if (decoded != null) {
+            logoCache[provider] = decoded
+        }
+        return decoded
+    }
 
     fun render(context: Context, provider: ProviderId, percent: Double?): Bitmap {
         val size = BITMAP_SIZE_PX
@@ -52,19 +69,12 @@ object RingRenderer {
             }
         }
 
-        val logoRes = when (provider) {
-            ProviderId.CODEX -> R.drawable.logo_codex
-            ProviderId.GEMINI -> R.drawable.logo_gemini
-            ProviderId.DEEPSEEK -> R.drawable.logo_deepseek
-            ProviderId.GROK -> R.drawable.logo_grok
-        }
-        val logo = BitmapFactory.decodeResource(context.resources, logoRes)
-        if (logo != null) {
+        val logo = getLogoBitmap(context, provider)
+        if (logo != null && !logo.isRecycled) {
             val halfLogo = 10f * scale
             val dst = RectF(center - halfLogo, center - halfLogo, center + halfLogo, center + halfLogo)
             val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             canvas.drawBitmap(logo, null, dst, logoPaint)
-            logo.recycle()
         }
 
         return bitmap

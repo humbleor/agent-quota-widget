@@ -165,6 +165,16 @@ object QuotaParser {
         return "••••"
     }
 
+    val WIDGET_SWEEP_FRAMES = listOf(0.0f, 0.28f, 0.56f, 0.78f, 0.92f, 1.0f)
+
+    fun easedProgress(targetPercent: Double?, factor: Float): Double? {
+        if (targetPercent == null || !targetPercent.isFinite()) return null
+        val clamped = factor.coerceIn(0f, 1f)
+        if (clamped >= 1f) return targetPercent
+        if (clamped <= 0f) return 0.0
+        return (targetPercent * clamped.toDouble()).coerceIn(0.0, 100.0)
+    }
+
     fun formatPercent(percent: Double): String {
         return if (percent > 0.0 && percent < 1.0) "<1%" else "${percent.roundToInt()}%"
     }

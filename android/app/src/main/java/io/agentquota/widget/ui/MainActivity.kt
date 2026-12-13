@@ -7,10 +7,15 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,11 +34,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,8 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -131,6 +144,7 @@ private fun SetupScreen(
     var cloudUrl by remember { mutableStateOf(SecureStorage.getCloudUrl(context)) }
     var readToken by remember { mutableStateOf(SecureStorage.getReadToken(context)) }
     var showToken by remember { mutableStateOf(false) }
+    var widgetAnimEnabled by remember { mutableStateOf(SecureStorage.isWidgetAnimationEnabled(context)) }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var statusError by remember { mutableStateOf(false) }
@@ -139,6 +153,8 @@ private fun SetupScreen(
 
     var previewPeriods by remember { mutableStateOf<Map<ProviderId, String?>>(emptyMap()) }
     var previewDeepSeekMasked by remember { mutableStateOf(false) }
+    var globalAnimSeed by remember { mutableIntStateOf(0) }
+    var providerAnimSeeds by remember { mutableStateOf<Map<ProviderId, Int>>(emptyMap()) }
 
     Column(
         modifier = Modifier
@@ -154,7 +170,7 @@ private fun SetupScreen(
             color = Color(0xFFF5F7FB),
         )
         Text(
-            text = "点击桌面小组件中的 Codex / Gemini / Grok 可切换周期，点 DeepSeek 可隐藏或显示余额，点底部时间栏可立刻刷新。",
+            text = "点击桌面小组件中的 Codex / Gemini / Grok 可切换周期并播放圆环展开动画，点 DeepSeek 可隐藏或显示余额，点底部时间栏可立刻刷新。",
             fontSize = 13.sp,
             color = Color(0xFFA1AEC7),
             lineHeight = 19.sp,
@@ -165,6 +181,8 @@ private fun SetupScreen(
             offline = offline,
             selectedPeriods = previewPeriods,
             deepSeekMasked = previewDeepSeekMasked,
+            globalAnimSeed = globalAnimSeed,
+            providerAnimSeeds = providerAnimSeeds,
             onTapProvider = { provider ->
                 if (provider == ProviderId.DEEPSEEK) {
                     previewDeepSeekMasked = !previewDeepSeekMasked
@@ -174,6 +192,8 @@ private fun SetupScreen(
                     if (next != null) {
                         previewPeriods = previewPeriods + (provider to next)
                     }
+                    val nextSeed = (providerAnimSeeds[provider] ?: 0) + 1
+                    providerAnimSeeds = providerAnimSeeds + (provider to nextSeed)
                 }
             },
             onTapRefresh = {
@@ -185,6 +205,7 @@ private fun SetupScreen(
                         is SyncResult.Success -> {
                             snapshot = res.snapshot
                             offline = false
+                            globalAnimSeed += 1
                             statusText = "已从云端刷新最新额度"
                             statusError = false
                             RefreshQuotaAction.notifyAllWidgets(context)
@@ -236,6 +257,41 @@ private fun SetupScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF151B29))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "桌面小组件圆环滑动动画",
+                    color = Color(0xFFF5F7FB),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "点击切换周期或刷新时从 0% 展开到当前进度",
+                    color = Color(0xFF8898B5),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = widgetAnimEnabled,
+                onCheckedChange = { enabled ->
+                    widgetAnimEnabled = enabled
+                    SecureStorage.setWidgetAnimationEnabled(context, enabled)
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color(0xFF0E131F),
+                    checkedTrackColor = Color(0xFF5BD7B1),
+                ),
+            )
+        }
+
         if (statusText != null) {
             Text(
                 text = statusText!!,
@@ -265,6 +321,7 @@ private fun SetupScreen(
                         is SyncResult.Success -> {
                             snapshot = result.snapshot
                             offline = false
+                            globalAnimSeed += 1
                             statusText = "保存并同步成功！现在可以把小组件添加到桌面了"
                             statusError = false
                             RefreshQuotaAction.notifyAllWidgets(context)
@@ -314,15 +371,72 @@ private fun SetupScreen(
 }
 
 @Composable
+private fun AnimatedQuotaRing(
+    provider: ProviderId,
+    percent: Float?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val logoBitmap = remember(provider) {
+        RingRenderer.getLogoBitmap(context, provider)?.asImageBitmap()
+    }
+    val accentColor = remember(provider) { Color(provider.accentColorInt) }
+
+    Box(
+        modifier = modifier.size(52.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 4.dp.toPx()
+            val inset = 5.dp.toPx()
+            val diameter = size.minDimension - inset * 2f
+            val topLeft = Offset(inset, inset)
+            val arcSize = Size(diameter, diameter)
+
+            drawArc(
+                color = Color(0xFF343B4C),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx),
+            )
+
+            if (percent != null && percent.isFinite() && percent > 0f) {
+                val sweep = (360f * (percent / 100f)).coerceIn(2f, 360f)
+                drawArc(
+                    color = accentColor,
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
+        }
+        if (logoBitmap != null) {
+            Image(
+                bitmap = logoBitmap,
+                contentDescription = provider.displayName,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun WidgetPreviewCard(
     snapshot: QuotaSnapshot?,
     offline: Boolean,
     selectedPeriods: Map<ProviderId, String?>,
     deepSeekMasked: Boolean,
+    globalAnimSeed: Int,
+    providerAnimSeeds: Map<ProviderId, Int>,
     onTapProvider: (ProviderId) -> Unit,
     onTapRefresh: () -> Unit,
 ) {
-    val context = LocalContext.current
     val nowMs = System.currentTimeMillis()
 
     Column(
@@ -346,9 +460,24 @@ private fun WidgetPreviewCard(
                 val masked = provider == ProviderId.DEEPSEEK && balance != null && deepSeekMasked
                 val stale = QuotaParser.isStale(data, nowMs)
 
+                val animSeed = globalAnimSeed + (providerAnimSeeds[provider] ?: 0)
+                val animatedPercent = remember(provider) { Animatable(0f) }
+                LaunchedEffect(percent, window?.period, animSeed) {
+                    if (percent != null && percent.isFinite()) {
+                        animatedPercent.snapTo(0f)
+                        animatedPercent.animateTo(
+                            targetValue = percent.toFloat().coerceIn(0f, 100f),
+                            animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+                        )
+                    } else {
+                        animatedPercent.snapTo(0f)
+                    }
+                }
+
+                val shownPercent = if (percent != null) animatedPercent.value.toDouble() else null
                 val valueText = when {
                     balance != null -> if (masked) QuotaParser.maskBalance(balance) else balance
-                    percent != null -> QuotaParser.formatPercent(percent)
+                    shownPercent != null -> QuotaParser.formatPercent(shownPercent)
                     else -> "—"
                 }
                 val titleText = if (window != null) "${provider.displayName} ${window.period.label}" else provider.displayName
@@ -365,10 +494,6 @@ private fun WidgetPreviewCard(
                     else -> "暂无数据"
                 }
 
-                val bitmap = remember(provider, percent) {
-                    RingRenderer.render(context, provider, percent).asImageBitmap()
-                }
-
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -377,10 +502,9 @@ private fun WidgetPreviewCard(
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = titleText,
-                        modifier = Modifier.size(52.dp),
+                    AnimatedQuotaRing(
+                        provider = provider,
+                        percent = if (percent != null) animatedPercent.value else null,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

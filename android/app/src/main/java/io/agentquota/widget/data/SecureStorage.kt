@@ -24,6 +24,7 @@ object SecureStorage {
     private const val KEY_READ_TOKEN = "read_token_enc"
     private const val KEY_CACHED_SNAPSHOT = "cached_snapshot_json"
     private const val KEY_LAST_SYNC_OFFLINE = "last_sync_offline"
+    private const val KEY_WIDGET_ANIM_ENABLED = "widget_anim_enabled"
 
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
@@ -112,5 +113,15 @@ object SecureStorage {
     fun isLastSyncOffline(context: Context): Boolean {
         val prefs = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_LAST_SYNC_OFFLINE, false)
+    }
+
+    fun isWidgetAnimationEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_WIDGET_ANIM_ENABLED, true)
+    }
+
+    fun setWidgetAnimationEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_WIDGET_ANIM_ENABLED, enabled).apply()
     }
 }

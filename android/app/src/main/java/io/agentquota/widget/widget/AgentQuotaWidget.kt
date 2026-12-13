@@ -58,12 +58,16 @@ class AgentQuotaWidget : GlanceAppWidget() {
             val offline = SecureStorage.isLastSyncOffline(context)
             val configured = SecureStorage.isConfigured(context)
             val deepSeekMasked = prefs[WidgetPrefsKeys.DEEPSEEK_MASKED] ?: false
+            val animTarget = prefs[WidgetPrefsKeys.ANIM_TARGET] ?: ""
+            val animFactor = prefs[WidgetPrefsKeys.ANIM_FACTOR] ?: 1f
 
             QuotaWidgetContent(
                 snapshot = snapshot,
                 offline = offline,
                 configured = configured,
                 deepSeekMasked = deepSeekMasked,
+                animTarget = animTarget,
+                animFactor = animFactor,
                 selectedPeriods = mapOf(
                     ProviderId.CODEX to prefs[WidgetPrefsKeys.PERIOD_CODEX],
                     ProviderId.GEMINI to prefs[WidgetPrefsKeys.PERIOD_GEMINI],
@@ -80,6 +84,8 @@ private fun QuotaWidgetContent(
     offline: Boolean,
     configured: Boolean,
     deepSeekMasked: Boolean,
+    animTarget: String,
+    animFactor: Float,
     selectedPeriods: Map<ProviderId, String?>,
 ) {
     val context = LocalContext.current
@@ -108,13 +114,19 @@ private fun QuotaWidgetContent(
                 val windows = data?.windows.orEmpty()
                 val window = QuotaParser.selectWindow(windows, selectedPeriods[provider])
                 val percent = window?.remaining
+                val shouldAnimate = animTarget == "all" || animTarget == provider.key
+                val displayPercent = if (shouldAnimate) {
+                    QuotaParser.easedProgress(percent, animFactor)
+                } else {
+                    percent
+                }
                 val balance = if (provider == ProviderId.DEEPSEEK) data?.balance else null
                 val masked = provider == ProviderId.DEEPSEEK && balance != null && deepSeekMasked
                 val stale = QuotaParser.isStale(data, nowMs)
 
                 val valueText = when {
                     balance != null -> if (masked) QuotaParser.maskBalance(balance) else balance
-                    percent != null -> QuotaParser.formatPercent(percent)
+                    displayPercent != null -> QuotaParser.formatPercent(displayPercent)
                     else -> "—"
                 }
                 val titleText = if (window != null) {
@@ -143,7 +155,7 @@ private fun QuotaWidgetContent(
                     )
                 }
 
-                val ringBitmap = RingRenderer.render(context, provider, percent)
+                val ringBitmap = RingRenderer.render(context, provider, displayPercent)
 
                 Column(
                     modifier = GlanceModifier

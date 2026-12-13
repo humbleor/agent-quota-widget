@@ -2,6 +2,7 @@ package io.agentquota.widget.widget
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
@@ -14,6 +15,7 @@ import io.agentquota.widget.data.ProviderId
 import io.agentquota.widget.data.QuotaParser
 import io.agentquota.widget.data.QuotaRepository
 import io.agentquota.widget.data.SecureStorage
+import kotlinx.coroutines.delay
 
 object WidgetPrefsKeys {
     val PERIOD_CODEX = stringPreferencesKey("period_codex")
@@ -21,12 +23,54 @@ object WidgetPrefsKeys {
     val PERIOD_GROK = stringPreferencesKey("period_grok")
     val DEEPSEEK_MASKED = booleanPreferencesKey("deepseek_masked")
     val SYNC_TICK = longPreferencesKey("sync_tick")
+    val ANIM_TARGET = stringPreferencesKey("anim_target")
+    val ANIM_FACTOR = floatPreferencesKey("anim_factor")
 
     fun periodKeyFor(provider: ProviderId) = when (provider) {
         ProviderId.CODEX -> PERIOD_CODEX
         ProviderId.GEMINI -> PERIOD_GEMINI
         ProviderId.GROK -> PERIOD_GROK
         ProviderId.DEEPSEEK -> null
+    }
+}
+
+private suspend fun runSweepAnimation(
+    context: Context,
+    glanceId: GlanceId,
+    target: String,
+) {
+    if (!SecureStorage.isWidgetAnimationEnabled(context)) {
+        updateAppWidgetState(context, glanceId) { prefs ->
+            prefs[WidgetPrefsKeys.ANIM_TARGET] = ""
+            prefs[WidgetPrefsKeys.ANIM_FACTOR] = 1f
+        }
+        AgentQuotaWidget().update(context, glanceId)
+        return
+    }
+
+    var completed = false
+    try {
+        val frames = QuotaParser.WIDGET_SWEEP_FRAMES
+        for ((index, factor) in frames.withIndex()) {
+            val isLast = index == frames.lastIndex
+            updateAppWidgetState(context, glanceId) { prefs ->
+                prefs[WidgetPrefsKeys.ANIM_TARGET] = if (isLast) "" else target
+                prefs[WidgetPrefsKeys.ANIM_FACTOR] = factor
+            }
+            AgentQuotaWidget().update(context, glanceId)
+            if (!isLast) {
+                delay(65L)
+            }
+        }
+        completed = true
+    } finally {
+        if (!completed) {
+            updateAppWidgetState(context, glanceId) { prefs ->
+                prefs[WidgetPrefsKeys.ANIM_TARGET] = ""
+                prefs[WidgetPrefsKeys.ANIM_FACTOR] = 1f
+            }
+            AgentQuotaWidget().update(context, glanceId)
+        }
     }
 }
 
@@ -44,16 +88,18 @@ class CyclePeriodAction : ActionCallback {
         val prefKey = WidgetPrefsKeys.periodKeyFor(provider) ?: return
         val snapshot = SecureStorage.getCachedSnapshot(context) ?: return
         val windows = snapshot.providers[provider]?.windows.orEmpty()
-        if (windows.size <= 1) return
+        if (windows.isEmpty()) return
 
-        updateAppWidgetState(context, glanceId) { prefs ->
-            val current = prefs[prefKey]
-            val next = QuotaParser.nextPeriodKey(windows, current)
-            if (next != null) {
-                prefs[prefKey] = next
+        if (windows.size > 1) {
+            updateAppWidgetState(context, glanceId) { prefs ->
+                val current = prefs[prefKey]
+                val next = QuotaParser.nextPeriodKey(windows, current)
+                if (next != null) {
+                    prefs[prefKey] = next
+                }
             }
         }
-        AgentQuotaWidget().update(context, glanceId)
+        runSweepAnimation(context, glanceId, provider.key)
     }
 }
 
@@ -66,6 +112,8 @@ class ToggleDeepSeekMaskAction : ActionCallback {
         updateAppWidgetState(context, glanceId) { prefs ->
             val current = prefs[WidgetPrefsKeys.DEEPSEEK_MASKED] ?: false
             prefs[WidgetPrefsKeys.DEEPSEEK_MASKED] = !current
+            prefs[WidgetPrefsKeys.ANIM_TARGET] = ""
+            prefs[WidgetPrefsKeys.ANIM_FACTOR] = 1f
         }
         AgentQuotaWidget().update(context, glanceId)
     }
@@ -78,7 +126,22 @@ class RefreshQuotaAction : ActionCallback {
         parameters: ActionParameters,
     ) {
         QuotaRepository.fetchAndCache(context)
-        notifyAllWidgets(context)
+        val now = System.currentTimeMillis()
+        val manager = GlanceAppWidgetManager(context)
+        val ids = manager.getGlanceIds(AgentQuotaWidget::class.java)
+        for (id in ids) {
+            updateAppWidgetState(context, id) { prefs ->
+                prefs[WidgetPrefsKeys.SYNC_TICK] = now
+                if (id != glanceId) {
+                    prefs[WidgetPrefsKeys.ANIM_TARGET] = ""
+                    prefs[WidgetPrefsKeys.ANIM_FACTOR] = 1f
+                }
+            }
+            if (id != glanceId) {
+                AgentQuotaWidget().update(context, id)
+            }
+        }
+        runSweepAnimation(context, glanceId, "all")
     }
 
     companion object {
@@ -89,6 +152,8 @@ class RefreshQuotaAction : ActionCallback {
             for (id in ids) {
                 updateAppWidgetState(context, id) { prefs ->
                     prefs[WidgetPrefsKeys.SYNC_TICK] = now
+                    prefs[WidgetPrefsKeys.ANIM_TARGET] = ""
+                    prefs[WidgetPrefsKeys.ANIM_FACTOR] = 1f
                 }
             }
             AgentQuotaWidget().updateAll(context)
