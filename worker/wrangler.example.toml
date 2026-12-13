@@ -1,0 +1,18 @@
+name = "agent-quota-relay"
+main = "src/index.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+# 1. 复制本文件为 worker/wrangler.toml（该文件已被 .gitignore 忽略，不会提交到 Git）
+# 2. 运行 `npx wrangler kv namespace create QUOTA_KV`
+# 3. 把命令行输出的 id 替换到下面这行：
+[[kv_namespaces]]
+binding = "QUOTA_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# 4. 设置两把独立的随机密钥（不会保存在代码仓库中）：
+#    npx wrangler secret put WRITE_TOKEN
+#    npx wrangler secret put READ_TOKEN
+# 5. 部署上线：
+#    npx wrangler deploy

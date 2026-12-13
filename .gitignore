@@ -1,0 +1,28 @@
+# Node & 依赖
+node_modules/
+
+# 运行时快照与本机敏感配置
+agent-quota.json
+.agent-quota.json.*.tmp
+config.json
+.env
+.env.*
+
+# Cloudflare Wrangler 个人配置与本地缓存
+worker/wrangler.toml
+worker/.wrangler/
+worker/.dev.vars
+
+# Android / Gradle 构建缓存与签名密钥
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+*.keystore
+*.jks
+
+# IDE 与系统临时文件
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

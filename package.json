@@ -1,0 +1,11 @@
+{
+  "name": "agent-quota-widget",
+  "version": "2.0.0",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "sync": "node --use-env-proxy windows/sync.mjs",
+    "test": "node --test",
+    "gen-token": "node -e \"console.log(require('node:crypto').randomBytes(24).toString('hex'))\""
+  }
+}

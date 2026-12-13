@@ -1,0 +1,14 @@
+{
+  "name": "agent-quota-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "kv:create": "npx wrangler kv namespace create QUOTA_KV",
+    "secret:write": "npx wrangler secret put WRITE_TOKEN",
+    "secret:read": "npx wrangler secret put READ_TOKEN",
+    "gen-token": "node -e \"import('node:crypto').then(c => console.log(c.randomBytes(24).toString('hex')))\""
+  }
+}

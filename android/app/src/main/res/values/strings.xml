@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Agent Quota</string>
+    <string name="widget_name">Agent Quota（四合一额度）</string>
+    <string name="widget_description">显示 Codex、Gemini、DeepSeek、Grok 额度，支持点击切换周期与隐藏余额。</string>
+</resources>
