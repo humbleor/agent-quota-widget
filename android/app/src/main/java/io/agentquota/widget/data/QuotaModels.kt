@@ -165,7 +165,7 @@ object QuotaParser {
         return "••••"
     }
 
-    val WIDGET_SWEEP_FRAMES = listOf(0.0f, 0.28f, 0.56f, 0.78f, 0.92f, 1.0f)
+    val WIDGET_SWEEP_FRAMES = listOf(0.0f, 0.14f, 0.30f, 0.48f, 0.64f, 0.78f, 0.88f, 0.95f, 0.99f, 1.0f)
 
     fun easedProgress(targetPercent: Double?, factor: Float): Double? {
         if (targetPercent == null || !targetPercent.isFinite()) return null

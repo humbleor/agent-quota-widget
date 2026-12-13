@@ -71,7 +71,7 @@ import io.agentquota.widget.data.QuotaSnapshot
 import io.agentquota.widget.data.SecureStorage
 import io.agentquota.widget.data.SyncResult
 import io.agentquota.widget.widget.AgentQuotaWidgetReceiver
-import io.agentquota.widget.widget.RefreshQuotaAction
+import io.agentquota.widget.widget.AgentQuotaWidgetUpdater
 import io.agentquota.widget.worker.QuotaSyncWorker
 import kotlinx.coroutines.launch
 
@@ -122,7 +122,13 @@ class MainActivity : ComponentActivity() {
         val manager = AppWidgetManager.getInstance(this)
         val provider = ComponentName(this, AgentQuotaWidgetReceiver::class.java)
         if (manager.isRequestPinAppWidgetSupported) {
-            manager.requestPinAppWidget(provider, null, null)
+            val accepted = manager.requestPinAppWidget(provider, null, null)
+            val tip = if (accepted) {
+                "如未弹出添加提示，请长按桌面空白处从「安卓小部件/窗口小工具」手动添加"
+            } else {
+                "请长按手机桌面空白处 → 小组件/窗口小工具 → 找到 Agent Quota 添加"
+            }
+            Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(
                 this,
@@ -208,7 +214,7 @@ private fun SetupScreen(
                             globalAnimSeed += 1
                             statusText = "已从云端刷新最新额度"
                             statusError = false
-                            RefreshQuotaAction.notifyAllWidgets(context)
+                            AgentQuotaWidgetUpdater.updateAll(context)
                         }
                         is SyncResult.Failure -> {
                             snapshot = res.cached
@@ -324,7 +330,7 @@ private fun SetupScreen(
                             globalAnimSeed += 1
                             statusText = "保存并同步成功！现在可以把小组件添加到桌面了"
                             statusError = false
-                            RefreshQuotaAction.notifyAllWidgets(context)
+                            AgentQuotaWidgetUpdater.updateAll(context)
                             onSaved()
                         }
                         is SyncResult.Failure -> {
@@ -332,7 +338,7 @@ private fun SetupScreen(
                             offline = true
                             statusText = "已保存配置，但同步失败：${result.message}"
                             statusError = true
-                            RefreshQuotaAction.notifyAllWidgets(context)
+                            AgentQuotaWidgetUpdater.updateAll(context)
                         }
                     }
                     busy = false

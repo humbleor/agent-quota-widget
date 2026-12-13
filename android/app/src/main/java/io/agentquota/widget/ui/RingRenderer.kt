@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object RingRenderer {
     private const val TRACK_COLOR = 0xFF343B4C.toInt()
-    private const val BITMAP_SIZE_PX = 156 // 52dp at 3x density
+    private const val BITMAP_SIZE_PX = 112 // ~2.15x crisp density at 52dp, fast for partial widget updates
     private val logoCache = ConcurrentHashMap<ProviderId, Bitmap>()
 
     fun getLogoBitmap(context: Context, provider: ProviderId): Bitmap? {

@@ -12,7 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.agentquota.widget.data.QuotaRepository
 import io.agentquota.widget.data.SecureStorage
-import io.agentquota.widget.widget.RefreshQuotaAction
+import io.agentquota.widget.widget.AgentQuotaWidgetUpdater
 import java.util.concurrent.TimeUnit
 
 class QuotaSyncWorker(
@@ -25,7 +25,7 @@ class QuotaSyncWorker(
             return Result.success()
         }
         QuotaRepository.fetchAndCache(applicationContext)
-        RefreshQuotaAction.notifyAllWidgets(applicationContext)
+        AgentQuotaWidgetUpdater.updateAll(applicationContext)
         return Result.success()
     }
 
