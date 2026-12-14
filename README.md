@@ -20,12 +20,30 @@
 
 ---
 
-## 朋友使用指南（无需注册 Cloudflare，1 分钟上手）
+## 朋友使用指南（无需注册 Cloudflare，快速上手）
 
-只要管理员发给你 **中转网址** 和 **邀请码**，且你电脑上已登录 Magpie 和/或 Antigravity CLI（`agy`）：
+> **公益共享体验节点（免自建，直接试用）**
+> - **中转网址**：`https://agent-quota-relay.humbleor.workers.dev`
+> - **邀请码**：`agent-quota-2026`
+> - **说明**：该节点由作者免费提供，注册后会生成**仅属于你自己的隔离密钥**，各用户数据完全隔离且不上传任何账号凭据。由于基于 Cloudflare 免费额度（`*.workers.dev` 在国内通常需要代理访问），不保证长期可用，邀请码也可能随时更换（不影响已注册用户）；长期自用或需国内直连，建议按下方「管理员指南」5 分钟免费自建。
 
-### 1. 电脑端开启无黑框静默同步
-下载或克隆本仓库后，在仓库根目录打开 PowerShell 运行：
+### 1. 使用前准备（电脑端安装与安全说明）
+
+在运行同步脚本前，请先在**你自己的 Windows 电脑**上准备好以下环境：
+
+1. **安装并登录 [Magpie](https://github.com/yetone/magpie)（用于读取 Codex / DeepSeek / Grok 额度）**：
+   - 请从官方 GitHub 仓库下载正版 Magpie，在本机登录你要监控的 Agent 账号，并保持 Magpie 运行（默认提供本机接口 `127.0.0.1:3425`）。
+2. **（可选）安装并登录 Antigravity CLI（`agy`，用于读取 Gemini 额度）**：
+   - 如需同步 Gemini 额度，请在本机登录 `agy`（在终端运行 `agy usage` 有正常输出即可）；不监控 Gemini 可跳过，不影响其他平台。
+3. **安装 [Node.js 22+](https://nodejs.org/)**：
+   - 后台同步脚本需要 Node.js 22+（建议使用 22.18+ 或 24 LTS，以支持 `--use-env-proxy` 自动走代理）。
+
+> **账号安全说明（为什么不会因使用中转/小组件被盗号？）**
+> - **零账号凭据上云**：所有 Agent 账号只登录并保存在你自己电脑的 Magpie / `agy` 中。同步脚本仅从本机读取**剩余额度百分比、DeepSeek 余额数字与重置时间**上传（中转服务端同样会按白名单字段过滤），**全程不读取、不上传、不存储任何密码、Cookie、Session、API Key 或邮箱**。
+> - **隔离保护**：即使使用共享中转，或手机端读取密码（`aqr_...`）不慎泄露，对方最多只能看到额度数字，无法登录或盗用你的任何 Agent 账号。（注：仍请从官方渠道下载正版 Magpie 并保证本机系统安全。）
+
+### 2. 电脑端开启无黑框静默同步
+准备好上面的环境并拿到管理员给你的 **中转网址** 和 **邀请码** 后，下载或克隆本仓库，在仓库根目录打开 PowerShell 运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\install-task.ps1
@@ -35,13 +53,13 @@ powershell -ExecutionPolicy Bypass -File windows\install-task.ps1
 - 脚本会自动向中转服务申请一对**只属于你自己的**隔离密钥，并自动注册开机静默后台同步（无黑框窗口）；
 - 安装结束时屏幕会高亮打印你的 **手机端读取密码（`aqr_...`）**，把它复制到手机即可。
 
-### 2. Android 手机添加小组件
+### 3. Android 手机添加小组件
 1. 直接从 GitHub Releases 下载最新通用安装包（**免登录 GitHub、无需解压**）：
    https://github.com/humbleor/agent-quota-widget/releases/latest
 2. 安装后打开 **Agent Quota**，填入管理员给的 **中转网址** 和你的 **读取密码（`aqr_...`）**，点 **「保存并立即同步」**。
 3. 在手机桌面双指捏合 / 长按空白处 → **小组件 / 窗口小工具 / 安卓小部件** → 找到 **Agent Quota** 拖到桌面。
 
-### 3. iPhone 添加小组件（Scriptable）
+### 4. iPhone 添加小组件（Scriptable）
 1. 在 App Store 安装 **Scriptable**（建议使用 iOS 17+ 与最新版 Scriptable）。
 2. 复制最新脚本全文：
    https://raw.githubusercontent.com/humbleor/agent-quota-widget/main/iphone/AgentQuota.js
