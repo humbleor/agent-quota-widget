@@ -50,7 +50,8 @@ powershell -ExecutionPolicy Bypass -File windows\install-task.ps1
 ```
 
 按提示输入管理员给你的 **中转网址** 和 **邀请码**：
-- 脚本会自动向中转服务申请一对**只属于你自己的**隔离密钥，并自动注册开机静默后台同步（无黑框窗口）；
+- 脚本会自动向中转服务申请一对**只属于你自己的**隔离密钥，并自动注册开机静默后台同步（运行在 Windows 离屏隐藏桌面 `AgentQuotaHidden`，彻底屏蔽 `agy.exe` 周期性后台自检弹窗）；
+- Windows 11 用户在安装末尾会看到可选提示：将「默认终端应用程序」设为「Windows 控制台主机」以防止系统 DCOM 委派弹出 Windows Terminal（不影响手动打开 Windows Terminal，随时可在 Windows Terminal → 设置 → 启动 中改回）；
 - 安装结束时屏幕会高亮打印你的 **手机端读取密码（`aqr_...`）**，把它复制到手机即可。
 
 ### 3. Android 手机添加小组件

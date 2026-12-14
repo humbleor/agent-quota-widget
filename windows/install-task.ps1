@@ -244,8 +244,29 @@ Register-ScheduledTask `
 
 Start-ScheduledTask -TaskName $taskName
 
+# Windows 11 默认终端为 Windows Terminal 时，agy.exe 内部的后台自检子进程可能被 DCOM 委派弹出闪框。
+# 仅在检测到默认终端不是 Windows Console Host 时给出友好询问，不静默修改其他用户的系统设置。
+try {
+  $consoleHostGuid = "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}"
+  $startupKey = "HKCU:\Console\%%Startup"
+  $cur = Get-ItemProperty -Path $startupKey -ErrorAction SilentlyContinue
+  if (-not $cur -or $cur.DelegationConsole -ne $consoleHostGuid -or $cur.DelegationTerminal -ne $consoleHostGuid) {
+    Write-Host ""
+    Write-Host "提示：Windows 11 默认终端委派给 Windows Terminal 时，agy.exe 约每 15 分钟的后台自检可能闪一下终端。" -ForegroundColor Yellow
+    $ans = (Read-Host "是否将「默认终端应用程序」设为 Windows 控制台主机以彻底消除闪框？（不影响手动打开 Windows Terminal）[Y/n]").Trim()
+    if (-not $ans -or $ans -match '^(y|yes)$') {
+      if (-not (Test-Path -LiteralPath $startupKey)) {
+        New-Item -Path $startupKey -Force | Out-Null
+      }
+      Set-ItemProperty -Path $startupKey -Name "DelegationConsole" -Value $consoleHostGuid
+      Set-ItemProperty -Path $startupKey -Name "DelegationTerminal" -Value $consoleHostGuid
+      Write-Host "已将默认终端设为 Windows 控制台主机（随时可在 Windows Terminal → 设置 → 启动 中改回）。" -ForegroundColor Green
+    }
+  }
+} catch {}
+
 Write-Host ""
-Write-Host "安装完成！Agent Quota 已在后台静默运行，以后开机登录也会自动启动（无黑框窗口）。" -ForegroundColor Green
+Write-Host "安装完成！Agent Quota 已在隐藏桌面静默运行，以后开机登录也会自动启动（无黑框窗口）。" -ForegroundColor Green
 
 if ($issuedReadToken) {
   Write-Host ""
